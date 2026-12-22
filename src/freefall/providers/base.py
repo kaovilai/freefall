@@ -77,10 +77,21 @@ class ProviderError(RuntimeError):
 # the same turn once more usually works (fix for "a single network error ends
 # the task"). Anything else (a refused key, a bad request, a missing model) is
 # not retried.
-BLIP_STATUS = frozenset({429, 500, 502, 503, 504})
+BLIP_STATUS = frozenset({429, 500, 502, 503, 504, 529})
 BLIP_WAIT_S = 1.0
 BLIP_MAX_WAIT_S = 5.0
 _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")
+
+# A stream that already sent its headers can still fail: the server sends an
+# `error` event (Anthropic SSE) with no HTTP status and no headers to read a
+# Retry-After from. The event's type names the status the same failure would
+# have had up front; the wait, when there is one, is in the message text.
+STREAM_ERROR_STATUS = {
+    "rate_limit_error": 429,
+    "overloaded_error": 529,
+    "api_error": 500,
+}
+_RETRY_AFTER_TEXT = re.compile(r"retry[ -]after[ :]*(\d+(?:\.\d+)?)\s*s?\b", re.IGNORECASE)
 
 
 def key_required(vendor: str, base_url: str) -> bool:
@@ -103,6 +114,14 @@ def parse_retry_after(value: str | None) -> float | None:
     except ValueError:
         return None
     return s if s >= 0 and math.isfinite(s) else None
+
+
+def retry_after_from_text(text: str | None) -> float | None:
+    """Retry-After in seconds out of an error message body ("...retry-after:
+    60 seconds", "Retry-After: 60s"), for mid-stream errors that arrive with
+    no headers to read it from."""
+    m = _RETRY_AFTER_TEXT.search(text or "")
+    return parse_retry_after(m.group(1)) if m else None
 
 
 def _chain(exc: BaseException):
