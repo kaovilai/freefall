@@ -597,3 +597,11 @@ def test_openai_responses_custom_endpoint_needs_no_key(monkeypatch):
         p = get_provider("openai:gpt-x", cfg)
         assert "".join(collect(p)) == "ok"
     assert "authorization" not in seen[0].headers
+
+
+def test_openai_compatible_uses_unit_temperature_for_kimi_models():
+    from freefall.providers.openai_compatible import build_payload
+
+    assert build_payload("kimi-k2.5", MSGS, (FRAME,), 256)["temperature"] == 1
+    assert build_payload("moonshotai/kimi-k2.7-code-highspeed", MSGS, (FRAME,), 256)["temperature"] == 1
+    assert build_payload("qwen/qwen3.5-9b", MSGS, (FRAME,), 256)["temperature"] == 0.2
